@@ -39,15 +39,19 @@ void catch_signal(int sig){
 }
 
 void changeddirectory(char* route){
-  if (!strcmp(route, "~")||!strcmp(route, " ")){
+  if (!strcmp(route, "~") || starts_with(route, "~/")){
     struct passwd *password;
     
     if ((password = getpwuid(getuid())) == NULL){
       fprintf(stderr, "Error: Cannot get passwd entry. %s.\n", strerror(errno));
+      return; // the old code fell through and dereferenced NULL
     }
 
-    if (chdir(password->pw_dir) == -1){
-      fprintf(stderr, "Error: Cannot change directory to '%s'. %s.\n", password->pw_dir, strerror(errno));
+    // "~" is home; "~/sub/dir" is a path under home
+    char target[PATH_MAX];
+    snprintf(target, sizeof(target), "%s%s", password->pw_dir, route + 1);
+    if (chdir(target) == -1){
+      fprintf(stderr, "Error: Cannot change directory to '%s'. %s.\n", target, strerror(errno));
     }
   } else if (chdir(route) == -1){
       fprintf(stderr, "Error: Cannot change directory to '%s'. %s.\n", route ,strerror(errno));
@@ -78,24 +82,32 @@ int main(int argc, char *argv[]){
     printf("[%s%s%s]$ ", BRIGHTBLUE, cwd, DEFAULT);
     fflush(stdout);
 
-    int amt_read = read(STDIN_FILENO, buffer, BUFSIZE-1);
-    if(amt_read > 0){
-      buffer[amt_read - 1]='\0';    
-    }else if (amt_read < 0){
-      if (errno == EINTR){
+    // fgets reads exactly one line, even when several lines arrive at once
+    // (e.g. commands piped in), which a single read() call does not
+    if (fgets(buffer, BUFSIZE, stdin) == NULL){
+      if (ferror(stdin) && errno == EINTR){
+        // Ctrl-C at the prompt: start a fresh prompt
+        clearerr(stdin);
         printf("\n");
         continue;
       }
-      fprintf(stderr,"Error: Failed to read from stdin. %s.\n",strerror(errno));
-      return EXIT_FAILURE;      
-    } 
-    char *found = strtok(buffer, " ");
+      if (ferror(stdin)){
+        fprintf(stderr,"Error: Failed to read from stdin. %s.\n",strerror(errno));
+        return EXIT_FAILURE;
+      }
+      // End of input (Ctrl-D or a closed pipe). The old code looped forever here.
+      printf("\n");
+      return EXIT_SUCCESS;
+    }
+    buffer[strcspn(buffer, "\n")] = '\0';
+    // Split on tabs as well as spaces
+    char *found = strtok(buffer, " \t");
     int ac=0;
     char *av[BUFSIZE];
-    while(found != NULL){
+    while(found != NULL && ac < BUFSIZE - 1){
       av[ac]= found;
       ac++;
-      found = strtok(NULL, " ");
+      found = strtok(NULL, " \t");
     }
 
     //for (int i = 0; i < ac; i++){
@@ -107,9 +119,6 @@ int main(int argc, char *argv[]){
       continue;
     } 
       if(strcmp(av[0],"exit")==0){
-          while(ac>0){
-            ac--;
-          }
           return EXIT_SUCCESS;
       }
       if(strcmp(av[0],"cd")==0){
@@ -131,20 +140,23 @@ int main(int argc, char *argv[]){
               if(execvp(av[0],av)==-1){
                 fprintf(stderr,"Error: exec() failed. %s.\n",strerror(errno));
               }
-              while(ac>0){
-                ac--;
-              }
               exit(EXIT_FAILURE);
           }else{
               int waiter;
               interrupted=1;
-              pid_t paitent = wait(&waiter);
+              // Ctrl-C while a program runs interrupts waitpid() with EINTR.
+              // That is not an error: keep waiting for the child. (The old
+              // code treated it as a failure and exited the whole shell.)
+              pid_t paitent;
+              do {
+                  paitent = waitpid(child, &waiter, 0);
+              } while (paitent < 0 && errno == EINTR);
               if(paitent<0){
                   fprintf(stderr,"Error: wait() failed. %s.\n",strerror(errno));
-                  while(ac>0){
-                    ac--;
-                  }
                   return EXIT_FAILURE;
+              }
+              if (WIFSIGNALED(waiter)){
+                  printf("\n");
               }
               interrupted=0;
           }

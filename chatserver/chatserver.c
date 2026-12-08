@@ -198,7 +198,8 @@ int handle_server_socket() {
     }
 
     // Receive the user name from the client.
-    int bytes_recvd = recv(new_socket, inbuf, MAX_MSG_LEN + 1, 0);
+    // inbuf holds MAX_MSG_LEN + 1 bytes; leave room for the '\0' added below
+    int bytes_recvd = recv(new_socket, inbuf, MAX_MSG_LEN, 0);
     if (bytes_recvd == -1) {
         print_date_time_header(stderr);
         fprintf(stderr, "Warning: Failed to receive user name. %s.\n",
@@ -248,7 +249,8 @@ void handle_client_socket(int index) {
 
     // Read the incoming message and use the number of bytes read to
     // check if the client disconnected.
-    int bytes_recvd = recv(client_sockets[index], inbuf, MAX_MSG_LEN + 1, 0);
+    // leave room for the '\0' added below
+    int bytes_recvd = recv(client_sockets[index], inbuf, MAX_MSG_LEN, 0);
     if (bytes_recvd == -1 && errno != EINTR) {
         print_date_time_header(stderr);
         fprintf(stderr,
@@ -317,7 +319,7 @@ int main(int argc, char *argv[]) {
         return EXIT_FAILURE;
     }
 
-    int opt;
+    int opt = 1; // must be non-zero to turn SO_REUSEADDR on (was uninitialized)
     // SO_REUSEADDR tells the kernel that even if this port is busy (in the
     // TIME_WAIT state), go ahead and reuse it anyway. If it is busy, but with
     // another state, you will still get an address already in use error. It is

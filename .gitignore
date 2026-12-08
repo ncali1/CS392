@@ -1,0 +1,21 @@
+# Build output (rebuild with make)
+*.o
+*.so
+chatclient/chatclient
+chatserver/chatserver
+lab10/findserver
+lab11/mpsumarray
+lab12/main
+lab2/lab2
+lab3/main
+lab4/head
+lab5/permstat
+lab6/nforks
+lab7/cpumodel
+lab8/snooze
+lab9/mtsumarray
+minishell/minishell
+mtsieve/mtsieve
+quicksort/sort
+spfind/pfind
+spfind/spfind

@@ -100,12 +100,16 @@ void *sieve(void *ptr){
     int counter = 0;
     int s = targs->start;
     int e = targs->end;
-    int square=(int)sqrtf(e);
+    // Integer square root (sqrtf is only float-precise for large e)
+    int square=(int)sqrt((double)e);
+    while ((long)(square + 1) * (square + 1) <= e) square++;
+    while ((long)square * square > e) square--;
     bool *lows= (bool *) malloc(sizeof(bool)*(square+1));
     for(int x=0;x<=square;x++){
         lows[x]=true;
     }
-    for(int x=2;x*x<square;x++){
+    // <= so that perfect squares of primes (e.g. 25) are crossed off too
+    for(int x=2;x*x<=square;x++){
         if(lows[x]){
             for(int y=x*x;y<=square;y+=x){
                 lows[y]=false;
@@ -117,7 +121,7 @@ void *sieve(void *ptr){
     for(int x=0;x<=length;x++){
         highs[x]=true;
     }
-    for(int x=2;x<square;x++){
+    for(int x=2;x<=square;x++){ // <=: square itself may be a prime factor
         if(lows[x]){
             int y= (int)ceil((double)s/x)*x-s;
             if(s<=x){
@@ -129,9 +133,11 @@ void *sieve(void *ptr){
             }
         }
     }
-    for(int x=2;x<=length;x++){
+    // x is an offset into [s, e], so it runs 0..length-1 and the number is s+x.
+    // (The old loop ran 2..length, skipping s and s+1 and reading one past e.)
+    for(int x=0;x<length;x++){
         if(highs[x]){
-            if(x+s>100&&threes(x+s)){
+            if(x+s>=2&&threes(x+s)){
                 counter++;
             }
         }
@@ -213,8 +219,8 @@ int main(int argc, char *argv[]) {
         usage();
         return EXIT_FAILURE;
     }
-    bool sF, eF, tF = false;
-    int sI, eI, tI, numOfArgs = 0;
+    bool sF = false, eF = false, tF = false; // only tF was initialized before
+    int sI = 0, eI = 0, tI = 0;
     int opt;
     while ((opt = getopt(argc, argv, ":s:e:t:")) != -1) {
         switch(opt){
@@ -224,7 +230,6 @@ int main(int argc, char *argv[]) {
                 }
                 sF=true;
                 sI=atoi(optarg);
-                numOfArgs=optind;
                 break;
             case 'e':
                 if(!int_checker("e",optarg)){
@@ -232,7 +237,6 @@ int main(int argc, char *argv[]) {
                 }
                 eF=true;
                 eI=atoi(optarg);
-                numOfArgs=optind;
                 break;
             case 't':
                 if(!int_checker("t",optarg)){
@@ -240,7 +244,6 @@ int main(int argc, char *argv[]) {
                 }
                 tF=true;
                 tI=atoi(optarg);
-                numOfArgs=optind;
                 break;
             case '?':
                 if (optopt == 'e' || optopt == 's' || optopt == 't') {
@@ -262,8 +265,9 @@ int main(int argc, char *argv[]) {
                 return EXIT_FAILURE;
         }
     }
-    if(!input_checker(sF, eF, tF, sI, eI, tI, argv[numOfArgs])){
-        return false;
+    // Anything left after the options is a stray non-option argument
+    if(!input_checker(sF, eF, tF, sI, eI, tI, optind < argc ? argv[optind] : NULL)){
+        return EXIT_FAILURE; // was "return false", which is 0 = success
     }
     int threads =tI;
     int dif=eI-sI+1;
@@ -284,6 +288,7 @@ int main(int argc, char *argv[]) {
     }
     pthread_t *runners=(pthread_t *)malloc(threads*sizeof(pthread_t));
     thread_args *passable=(thread_args *)malloc(threads*sizeof(thread_args));
+    int created = 0;
     for (int i=0;i<threads;i++) {
         passable[i].start=starter;
         ender=starter+dif-1;
@@ -298,8 +303,10 @@ int main(int argc, char *argv[]) {
             fprintf(stderr,"Error: Cannot create thread %d. %s.\n",i + 1,strerror(retval));
             break;
         }
+        created++;
     }
-    for (int i=0;i<threads;i++) {
+    // Only join threads that were actually started
+    for (int i=0;i<created;i++) {
         if (pthread_join(runners[i],NULL) != 0) {
             fprintf(stderr,"Warning: Thread %d did not join properly.\n",i + 1);
         }

@@ -13,6 +13,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <errno.h>
+#include <signal.h>
 
 /* TODO: Implement signal handler */
 
@@ -52,14 +53,19 @@ int main(int argc, char *argv[]) {
     // "Error: Invalid number of seconds '%s' for max snooze time.\n",
     // where %s is whatever argument the user supplied.
     
-    int s = atoi(argv[1]);
-    if (s <= 0){
+    // strtol with an end pointer rejects input like "5abc", which atoi accepts
+    char *end;
+    errno = 0;
+    long parsed = strtol(argv[1], &end, 10);
+    int s = (int)parsed;
+    if (*argv[1] == '\0' || *end != '\0' || errno != 0 || parsed <= 0 || parsed > 1000000){
         fprintf(stderr,"Error: Invalid number of seconds '%s' for max snooze time.\n" , argv[1]);
         return EXIT_FAILURE;
     }
 
     // TODO: Create a sigaction to handle SIGINT.
     struct sigaction action;
+    memset(&action, 0, sizeof(action)); // sa_mask was left uninitialized
     action.sa_handler = catch_signal;
     action.sa_flags = SA_RESTART;
 

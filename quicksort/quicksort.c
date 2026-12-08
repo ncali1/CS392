@@ -75,13 +75,14 @@ int str_cmp(const void *a, const void *b) {
  * swaps 4 bytes in a and b character pointers.
  */
 static void swap(void *a, void *b, size_t size) {
-    if(!size){
-        char *one=a;
-        char *two=b;
-        char temp= *one;
-        *one = *two;
-        *two=temp;
-        swap (one++ ,two++ , size--);
+    // The old version only ran when size was 0 and then recursed forever,
+    // so nothing was ever swapped. Swap byte by byte instead.
+    char *one = a;
+    char *two = b;
+    for (size_t i = 0; i < size; i++) {
+        char temp = one[i];
+        one[i] = two[i];
+        two[i] = temp;
     }
 }
 
@@ -97,18 +98,20 @@ static void swap(void *a, void *b, size_t size) {
  */
 static int lomuto(void *array, int left, int right, size_t elem_sz,
                   int (*comp) (const void*, const void*)) {
-    // TODO
-    size_t l = left;
-    char *switcher = (char *)array;
-    char *p = (char *)array + (left * elem_sz);
-    for (size_t i = left+1; i <= right; i++){
-        if(comp(switcher + (i * elem_sz), p) < 0){
-            p++;
-            swap(switcher + (l * elem_sz), switcher + (i * elem_sz), elem_sz);
+    // Pivot is the leftmost element. s marks the end of the "less than pivot"
+    // region; every smaller element found is swapped into that region.
+    char *base = (char *)array;
+    char *pivot = base + (left * elem_sz);
+    int s = left;
+    for (int i = left + 1; i <= right; i++) {
+        if (comp(base + (i * elem_sz), pivot) < 0) {
+            s++;
+            swap(base + (s * elem_sz), base + (i * elem_sz), elem_sz);
         }
     }
-    swap(p, switcher +(l * elem_sz), elem_sz);
-    return l;
+    // Put the pivot between the two regions and return its final index
+    swap(pivot, base + (s * elem_sz), elem_sz);
+    return s;
 }
 
 /**
@@ -134,5 +137,8 @@ static void quicksort_helper(void *array, int left, int right, size_t elem_sz,
  */
 void quicksort(void *array, size_t len, size_t elem_sz,
                int (*comp) (const void*, const void*)) {
-    quicksort_helper(array, 0, len-1, elem_sz, comp);
+    if (len < 2) {
+        return; // len - 1 would wrap around for an empty array
+    }
+    quicksort_helper(array, 0, (int)len - 1, elem_sz, comp);
 }
