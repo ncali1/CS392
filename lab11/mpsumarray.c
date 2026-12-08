@@ -16,7 +16,7 @@
 #include "semaphore.h"
 
 int *array, *sum;
-int semid;
+int semid = -1; // -1 = not created yet, so cleanup does not delete semaphore 0
 
 /**
  * Generates a random integer in range [low, high].
@@ -129,9 +129,11 @@ int main(int argc, char *argv[]) {
     }
     // TODO: Cast and initialize sum.
     sum = (int *) shm;
+    *sum = 0; // the segment may be left over from an earlier run
     
 
     pid_t pid;
+    int num_started = 0;
     for (int i = 0; i < 2; i++) {
         // TODO: Fork. If fork fails, print to standard error:
         //   "Error: process[%d] failed. %s.\n", where %d is 1 or 2
@@ -147,29 +149,29 @@ int main(int argc, char *argv[]) {
         if (pid == 0){
             sum_array(array, i, num_values);
             free(array);
-            return EXIT_SUCCESS;
+            shmdt(shm);
+            exit(EXIT_SUCCESS);
         }else if (pid < 0){
-            fprintf(stderr, "Error: process[%d] failed. %s.\n", i, strerror(errno));
+            fprintf(stderr, "Error: process[%d] failed. %s.\n", i + 1, strerror(errno));
             retval = EXIT_FAILURE;
-            goto EXIT;
+        }else{
+            num_started++;
         }
-
     }
-
     // TODO: Wait for num_started children to complete.
     // If waiting fails,
     //   Print to standard error, "Warning: wait() failed. %s.\n".
-
-    for (int i = 0; i < 2; i++){
+    // Wait only for the children that were started (if one fork failed, the
+    // other child still has to be waited for before the memory is freed)
+    for (int i = 0; i < num_started; i++){
         if ((wait(NULL) == -1)){
             fprintf(stderr, "Warning: wait() failed. %s.\n", strerror(errno));
             retval = EXIT_FAILURE;
-            goto EXIT;
         }
     }
-
-    
-
+    if (retval == EXIT_FAILURE){
+        goto EXIT;
+    }
     printf("Sum with multiprocessing: %d\n", *sum);
     int sum_check = 0;
     for (int i = 0; i < num_values; i++) {

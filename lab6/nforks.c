@@ -8,6 +8,7 @@
 
 
 #include <ctype.h>
+#include <ctype.h>
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -91,30 +92,23 @@ int main(int argc, char *argv[]) {
          %s will be strerror(errno)
     */
 
-    pid_t forks[num_forks];
+    int spawned = 0;
     for (int x=0; x < num_forks; x++){
-        if ((forks[x] = fork()) < 0){
-            fprintf(stderr, "Error: fork[%d] failed. %s. \n", x, strerror(errno));
-            return EXIT_FAILURE;
+        pid_t pid = fork();
+        if (pid < 0){
+            // Report and keep going, as the assignment asks (it used to exit)
+            fprintf(stderr, "Error: fork[%d] failed. %s.\n", x + 1, strerror(errno));
+            continue;
         }
-        
-        if (forks[x] < 0){
-            fprintf(stderr, "An error occured!\n");
-            return EXIT_FAILURE;
+        if (pid == 0){
+            // argv[0] should be the program name, not an empty string
+            execl("./randomsleep", "randomsleep", (char *)NULL);
+            fprintf(stderr, "Error: execl() failed for pid %ld. %s.\n",
+                    (long)getpid(), strerror(errno));
+            exit(EXIT_FAILURE);
         }
-
-        if (forks[x] == 0){
-            if (execl("randomsleep", "", NULL) == -1){
-                fprintf(stderr, "Error: excel() failed for %s. \n", strerror(errno));
-                return EXIT_FAILURE;
-            }
-        }
+        spawned++;
     }
-    
-
-
-
-
     /*
       TODO:
       Use wait().
@@ -126,14 +120,15 @@ int main(int argc, char *argv[]) {
       Error: wait() failed. %s.
          %s will be strerror(errno)
     */
-    for (int x = 0; x < num_forks; x++){
-        if(wait(NULL) == -1){
-           fprintf(stderr, "Error: wait() failed %s. \n", strerror(errno));
+    for (int x = 0; x < spawned; x++){
+        // Print the pid wait() actually returns: children can finish in any order
+        pid_t done = wait(NULL);
+        if(done == -1){
+           fprintf(stderr, "Error: wait() failed. %s.\n", strerror(errno));
+        } else {
+           printf("Child with pid %ld has terminated.\n", (long)done);
         }
-        printf("Child with pid %d has terminated.\n", forks[x]);
-    } 
-
-
+    }
     printf("All children are done sleeping.\n");
     return EXIT_SUCCESS;
 }

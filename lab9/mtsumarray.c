@@ -132,6 +132,7 @@ int main(int argc, char *argv[]) {
 
         if((retval = pthread_create(&threads[i], NULL, sum_array, (void *) &targs[i]))!=0){
             fprintf(stderr, "Error: Cannot create thread %d. %s.\n",i+1, strerror(retval));
+            free(array); // avoid the leak the TODO warns about
             return EXIT_FAILURE;
         }
     }

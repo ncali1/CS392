@@ -13,10 +13,10 @@
 #include <stdbool.h>
 #include <dirent.h>
 #include <string.h>
+#include <limits.h>
 
 #define BUFSIZE 128
 
-int path = 0;
 int perms[] = {S_IRUSR, S_IWUSR, S_IXUSR,
                S_IRGRP, S_IWGRP, S_IXGRP,
                S_IROTH, S_IWOTH, S_IXOTH};
@@ -50,6 +50,7 @@ char* permission_string(struct stat *statbuf) {
             result[i+2] = '-';
         }
     }
+    result[9] = '\0'; // malloc'd 10 bytes but never terminated the string
     return result;
 }
 
@@ -92,6 +93,8 @@ bool valid(char* parmesan){
     }
 }
 
+// Recursively prints every file under 'files' whose permissions match 'parmesan'.
+// Returns EXIT_SUCCESS, or EXIT_FAILURE if the starting directory is unusable.
 int runner(char* files, char* parmesan, int path){
     char buf[PATH_MAX];
     DIR *dir;
@@ -99,12 +102,8 @@ int runner(char* files, char* parmesan, int path){
         fprintf(stderr, "Error: Cannot stat '%s'. %s.\n", files, strerror(errno));
         return EXIT_FAILURE;
     }
-    if(!valid(parmesan)){
-        fprintf(stderr, "Error: Permissions string '%s' is invalid.\n", parmesan);
-        return EXIT_FAILURE;
-    }
     if((dir=opendir(buf))==NULL){
-        fprintf(stderr, "Error: Cannot open directory '%s'. %s\n", buf, strerror(errno));
+        fprintf(stderr, "Error: Cannot open directory '%s'. %s.\n", buf, strerror(errno));
         return EXIT_FAILURE;
     }
     struct stat starter;
@@ -114,6 +113,7 @@ int runner(char* files, char* parmesan, int path){
 
     if(strcmp(buf,"/")){
         strncpy(name,buf,PATH_MAX);
+        name[PATH_MAX] = '\0';
     }
     size_t length=strlen(name)+1;
     name[length-1]='/';
@@ -124,115 +124,89 @@ int runner(char* files, char* parmesan, int path){
             continue;
         }
         strncpy(name+length,begin->d_name,PATH_MAX-length);
-        if(lstat(begin->d_name, &starter) < 0){
-            fprintf(stderr, "Error: Cannot stat file '%s'. %s\n", name, strerror(errno));
+        name[PATH_MAX] = '\0';
+        // Stat the full path. (The old code stat'ed just the file name, which
+        // is relative to the current directory, not the one being searched.)
+        // lstat, so symbolic links are reported rather than followed.
+        if(lstat(name, &starter) < 0){
+            fprintf(stderr, "Error: Cannot stat file '%s'. %s.\n", name, strerror(errno));
             continue;
         }
 
-        struct stat buffer;
-        if(stat(name, &buffer) < 0){
-            return EXIT_FAILURE;
-        }
-        char *perm = permission_string(&buffer);
-        bool errorchecker = false;
-        if (begin->d_type == DT_DIR){
-            if(matcher(perm, parmesan)){
-                printf("%s\n", name);
-                path = 2;
-            }
-            
-            if(baddir(perm)){
-                fprintf(stderr, "Error: Cannot open directory '%s. Permission denied.\n", name);
-                errorchecker = true;
-            }
-
-           if(!errorchecker){
-                if(path == 2){
-                    path = runner(name, parmesan, 2);
-                }else{
-                    path = runner(name, parmesan, 0);
-                }
-            }
-        }else{
-            if (matcher(perm, parmesan)){
-                printf("%s\n", name);
-                path =2;
-            }
+        char *perm = permission_string(&starter);
+        if (matcher(perm, parmesan)){
+            printf("%s\n", name);
         }
         free(perm);
 
-        
+        // S_ISDIR works on every file system; d_type can be DT_UNKNOWN
+        if (S_ISDIR(starter.st_mode)){
+            DIR *sub = opendir(name);
+            if (sub == NULL){
+                // Report the real reason (e.g. permission denied) instead of
+                // guessing from the permission bits
+                fprintf(stderr, "Error: Cannot open directory '%s'. %s.\n", name, strerror(errno));
+            }else{
+                closedir(sub);
+                runner(name, parmesan, path);
+            }
+        }
     }
     closedir(dir);
-    return path;
+    return EXIT_SUCCESS;
 }
 
 int main(int argc, char *argv[]) {
-    int tracker= 1;
-    bool display=false, dir=false, perm=false, misc=false;
-    char *directory , *right, *wrong;
+    bool display=false, dir=false, perm=false;
+    char *directory = NULL, *right = NULL;
     if(argc==1){
         usage();
         return EXIT_FAILURE;
-    }else{
-        int c;
-        while((c= getopt(argc, argv, ":h :d :p"))!=-1){
-            switch(c){
-            case 'h':
-                display=true;
-                break;
-            case 'd':
-                dir=true;
-                tracker++;
-                if (perm){
-                    directory = argv[tracker+1];
-                }else{
-                    directory = argv[tracker];
-                }
-                break;
-            case 'p':
-                perm=true;
-                tracker++;
-                if (dir){
-                    right = argv[tracker+1];
-                }else{
-                    right = argv[tracker];
-                }
-                break;
-            case '?':
-                misc=true;
-                wrong = argv[tracker];
-            }
-
-        }
-        if (misc){
-            if(argc==5){
-                right = argv[3];
-            }else{
-                fprintf(stderr, "Error: Unknown option '%s' received.\n", wrong);
-                return EXIT_FAILURE;
-            }
-        }
-
-        if (display){
-            usage();
-            return EXIT_SUCCESS;
-        }
-        if(!dir && !perm){
-            usage();
+    }
+    // getopt fills in optarg for options that take a value, so there is no
+    // need to work out argument positions by hand (which broke when the
+    // options came in a different order)
+    int c;
+    opterr = 0;
+    while((c = getopt(argc, argv, ":hd:p:")) != -1){
+        switch(c){
+        case 'h':
+            display=true;
+            break;
+        case 'd':
+            dir=true;
+            directory = optarg;
+            break;
+        case 'p':
+            perm=true;
+            right = optarg;
+            break;
+        case ':':
+            fprintf(stderr, "Error: Option '-%c' requires an argument.\n", optopt);
             return EXIT_FAILURE;
-        }else if(!dir && perm){
-            fprintf(stderr, "Error: Required argument -d <directory> not found.\n");
+        case '?':
+            fprintf(stderr, "Error: Unknown option '-%c' received.\n", optopt);
             return EXIT_FAILURE;
-        }else if(dir && !perm){
-            fprintf(stderr, "Error: Required argument -p <permissions string> not found.\n");
-            return EXIT_FAILURE;
-        }else{
-            if(runner(directory,right,0)!=2){
-                    return EXIT_SUCCESS;
-            }
-            
         }
     }
-    return EXIT_SUCCESS;
+
+    if (display){
+        usage();
+        return EXIT_SUCCESS;
+    }
+    if(!dir && !perm){
+        usage();
+        return EXIT_FAILURE;
+    }else if(!dir){
+        fprintf(stderr, "Error: Required argument -d <directory> not found.\n");
+        return EXIT_FAILURE;
+    }else if(!perm){
+        fprintf(stderr, "Error: Required argument -p <permissions string> not found.\n");
+        return EXIT_FAILURE;
+    }
+    if(!valid(right)){
+        fprintf(stderr, "Error: Permissions string '%s' is invalid.\n", right);
+        return EXIT_FAILURE;
+    }
+    return runner(directory, right, 0);
 }

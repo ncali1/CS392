@@ -6,6 +6,7 @@
  * Pledge      : I pledge my honor that I have abided by the Stevens Honor System.
  ******************************************************************************/
 #include <errno.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,19 +34,22 @@ char* permission_string(struct stat *statbuf) {
     char *result = (char*)malloc(sizeof(char) * 11);
     result[0] = '-';
     for (int i = 1; i < 10; i += 3){
-        permission_valid = statbuf->st_mode & perms[i];
+        // result[] starts at index 1 (index 0 is the file type), but perms[]
+        // starts at 0, so look up perms[i-1]. Using perms[i] shifted every
+        // bit by one (e.g. the 'r' column showed the write bit).
+        permission_valid = statbuf->st_mode & perms[i-1];
         if (permission_valid){
             result[i] = 'r';
         }else{
             result[i] = '-';
         }
-        permission_valid = statbuf->st_mode & perms[i+1];
+        permission_valid = statbuf->st_mode & perms[i];
         if (permission_valid){
             result[i+1] = 'w';
         }else{
             result[i+1] = '-';
         }
-        permission_valid = statbuf->st_mode & perms[i+2];
+        permission_valid = statbuf->st_mode & perms[i+1];
         if (permission_valid){
             result[i+2] = 'x';
         }else{
@@ -79,7 +83,7 @@ int main(int argc, char *argv[]) {
      */
 
     if (!S_ISREG(statbuf.st_mode)){
-        fprintf(stderr, "Error: '%s' is not a regular file.", argv[1]);
+        fprintf(stderr, "Error: '%s' is not a regular file.\n", argv[1]);
         return EXIT_FAILURE;
     }
 

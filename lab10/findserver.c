@@ -90,16 +90,14 @@ int main() {
         }
         
         if (connect(client_socket, (struct sockaddr *) &serv_addr, addrlen) >= 0){
-            if ((bytes_recvd = recv(client_socket, buf, BUFLEN-1, 0)) < 0){
-                fprintf(stderr, "Error: Could not recieve message from server %s. \n", strerror(errno));
-                retval = EXIT_FAILURE;
+            // A port that accepts but sends nothing (or times out) is not our
+            // server: close it and keep scanning instead of quitting
+            if ((bytes_recvd = recv(client_socket, buf, BUFLEN-1, 0)) > 0){
+                buf[bytes_recvd] = '\0'; // terminate at the end of the data received
+                printf("Found server on port %d.\n", i);
+                printf("Received message from server: %s\n", buf);
                 goto EXIT;
             }
-
-            buf[BUFLEN -1] = '\0';
-            printf("Found server on port %d.\n", i);
-            printf("Received message from server: %s\n", buf);
-            goto EXIT;
         }
         close(client_socket);    
             

@@ -26,7 +26,8 @@ int main() {
 
     printf("Enter a string: ");
 
-    if (scanf("%[^\n]", src) < 0) {
+    // Limit the read to the buffer size (127 chars + '\0') to avoid overflow
+    if (scanf("%127[^\n]", src) < 0) {
         fprintf(stderr, "Error: Failed to get a string from standard in.\n");
         return EXIT_FAILURE;
     }
@@ -36,6 +37,10 @@ int main() {
     /* 1. Using malloc, allocate enough space in 'copy' to fit 'src'.
           (man 3 malloc) */
     copy=(char *)malloc((my_strlen(src)+1)*sizeof(char));
+    if (copy == NULL) {
+        fprintf(stderr, "Error: malloc failed.\n");
+        return EXIT_FAILURE;
+    }
 
     /* TODO: These function calls should not crash your program if you handled
              NULLs correctly. Do not delete them! */
@@ -98,12 +103,13 @@ size_t my_strlen(char *src) {
  *         If src is NULL, return NULL.
  */
 char *my_strcpy(char *dst, char *src) {
-    if(!src){
+    if(!src || !dst){
         return NULL;
     }
+    char *start = dst; // return the start of dst, not the position of its '\0'
     while(*src!='\0'){
        *dst++=*src++;
    }
    *dst='\0';
-   return dst;
+   return start;
 }

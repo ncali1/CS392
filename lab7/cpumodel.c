@@ -7,11 +7,13 @@
 ******************************************************************************/
 
 #include <errno.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/wait.h>
 
 bool starts_with(const char *str, const char *prefix) {
     /* TODO:
@@ -33,20 +35,15 @@ int main() {
        %s is strerror(errno) and return EXIT_FAILURE.
      */
       FILE *pipe;
-      FILE *f;
       int exit_status;
       char buf[256];
 
 
       if ((pipe = popen("cat /proc/cpuinfo 2>/dev/null", "r")) == NULL){
-        fprintf(stderr, "Error: popen() failed. %s,\n", strerror(errno));
+        fprintf(stderr, "Error: popen() failed. %s.\n", strerror(errno));
         return EXIT_FAILURE;
       }
 
-      if((f = fopen("/proc/cpuinfo", "r")) == NULL){
-        fprintf(stderr, "Error: failed to open file. %s,\n", strerror(errno));
-        return EXIT_FAILURE;
-      }
 
     /* TODO:
        Allocate an array of 256 characters on the stack.
@@ -61,15 +58,21 @@ int main() {
        After you've printed it once, break the loop.
      */
 
-      while ((fgets(buf, 255, f)) != NULL){
+      // Read from the pipe that popen() opened. (The old code also opened
+      // /proc/cpuinfo directly and read that, so the pipe was never used.)
+      while ((fgets(buf, sizeof(buf), pipe)) != NULL){
         if (starts_with(buf, "model name")){
-          printf("%s", strchr(buf, ':')+2);
+          char *value = strchr(buf, ':');
+          if (value != NULL) {
+            value++;
+            while (*value == ' ' || *value == '\t') {
+              value++;
+            }
+            printf("%s", value);
+          }
           break;
         }
-
       }
-
-      
 
     /* TODO:
        Close the file descriptor and check the status.
@@ -77,20 +80,9 @@ int main() {
        "Error: pclose() failed. %s.\n", where %s is strerror(errno) and return
        EXIT_FAILURE.
      */
-    if(ferror(f)) {
-      fprintf(stderr, "Error: failed to properly read from file.\null");
-    }
-
-    if(fclose(f) < 0) {
-      fprintf(stderr, "Error: failed to close file. %s.\n", strerror(errno));
-      return EXIT_FAILURE;
-    }
-
     if((exit_status = pclose(pipe)) < 0) {
-      fprintf(stderr, "Error: failed to close pipe. %s.\n", strerror(errno));
+      fprintf(stderr, "Error: pclose() failed. %s.\n", strerror(errno));
       return EXIT_FAILURE;
     }
-
-
     return !(WIFEXITED(exit_status) && WEXITSTATUS(exit_status) == EXIT_SUCCESS);
 }

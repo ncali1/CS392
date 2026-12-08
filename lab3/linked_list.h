@@ -31,30 +31,38 @@ linked_list* create_linked_list() {
  * A node with a value already in the list is inserted AFTER the node(s)
  * already in the list.
  */
-void swap(node* cur){
-    void *temp=cur->data;
-    cur->data=cur->next->data;
-    cur->next->data=temp;
-}
-
 void insert_in_order(linked_list *list, node *n,
                      int (*cmp)(const void*, const void*)) {
-    if (list->head == NULL){
-        list->head = list->tail = n;
-    }else{
-        list->head->prev = n;
-        n->next = list->head;
-        list->head = n;
+    // Find the first node that is strictly greater than n. Stopping only at
+    // "greater" (not "greater or equal") puts n AFTER any equal values.
+    // (The old version pushed n to the front and bubbled it along, which
+    // misplaced duplicates and never updated num_nodes.)
+    node *current = list->head;
+    while (current != NULL && cmp(current->data, n->data) <= 0) {
+        current = current->next;
     }
-    bool seen = false;
-    for (node *current = list->head; current->next != NULL; current = current->next){
-      	if (cmp(current->data, current->next->data) == 0){
-            seen = true;
+    if (current == NULL) {
+        // Goes at the end (this also covers the empty list)
+        n->prev = list->tail;
+        n->next = NULL;
+        if (list->tail != NULL) {
+            list->tail->next = n;
+        } else {
+            list->head = n;
         }
-      	if (seen || (cmp(current->data, current->next->data) > 0)){
-            swap(current);
+        list->tail = n;
+    } else {
+        // Goes right before current
+        n->next = current;
+        n->prev = current->prev;
+        if (current->prev != NULL) {
+            current->prev->next = n;
+        } else {
+            list->head = n;
         }
-    }    
+        current->prev = n;
+    }
+    list->num_nodes++;
 }
 
 void print_list(linked_list *list, void (*print_function)(void*)) {

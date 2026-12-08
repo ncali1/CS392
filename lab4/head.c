@@ -127,7 +127,7 @@ int main(int argc, char *argv[]) {
 
     int src_fd;
     if((src_fd = open(src_file, O_RDONLY)) == -1){
-        fprintf(stderr, "Error: Cannot open source file '%s': %s.\n" , argv[2], strerror(errno));
+        fprintf(stderr, "Error: Cannot open source file '%s': %s.\n" , src_file, strerror(errno));
         return EXIT_FAILURE;
     }
 
@@ -147,29 +147,26 @@ int main(int argc, char *argv[]) {
     int bytes_read;
     int checker = 0;
     int tracker = 0;
-    while((bytes_read = read(src_fd, buf, BUFSIZE)) > 0){
-        while(checker < line_count){
+    if (buf == NULL) {
+        fprintf(stderr, "Error: malloc failed.\n");
+        close(src_fd);
+        return EXIT_FAILURE;
+    }
+    while(checker < line_count && (bytes_read = read(src_fd, buf, BUFSIZE)) > 0){
+        // Count newlines in THIS chunk only. tracker restarts at 0 for every
+        // read (it used to carry over between reads and could index past the data).
+        tracker = 0;
+        while(checker < line_count && tracker < bytes_read){
             if (buf[tracker] == '\n'){
                 checker++;
             }
-
-            if(tracker == bytes_read){
-                break;
-            }
             tracker++;
         }
-
-        write(1, buf, tracker);
-        if (checker == line_count){
-            free(buf);
-            close(src_fd);
-            return EXIT_SUCCESS;
+        if (write(STDOUT_FILENO, buf, tracker) == -1) {
+            fprintf(stderr, "Error: write failed. %s.\n", strerror(errno));
+            break;
         }
     }
-
-
-
-
     /* TODO - Close the file. Free up resources, if necessary. */
     free(buf);
     close(src_fd);

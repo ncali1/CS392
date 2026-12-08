@@ -33,7 +33,9 @@ size_t read_data(char *filename, char **data) {
     if (fp == NULL) {
         fprintf(stderr, "Error: Cannot open '%s'. %s.\n", filename,
                 strerror(errno));
-        free(data);
+        for (int i = 0; i < MAX_ELEMENTS; i++) {
+            free(data[i]);
+        }
         exit(EXIT_FAILURE);
     }
 
@@ -41,16 +43,16 @@ size_t read_data(char *filename, char **data) {
     size_t index = 0;
     char str[MAX_STRLEN + 2];
     char *eoln;
-    while (fgets(str, MAX_STRLEN + 2, fp) != NULL) {
+    while (index < MAX_ELEMENTS && fgets(str, MAX_STRLEN + 2, fp) != NULL) {
         eoln = strchr(str, '\n');
         if (eoln == NULL) {
             str[MAX_STRLEN] = '\0';
         } else {
             *eoln = '\0';
         }
-        // Ignore blank lines.
+        // Ignore blank lines. (data[] is already allocated by main, so copy
+        // into it; the old code malloc'd over it and leaked the original.)
         if (strlen(str) != 0) {
-            data[index] = (char *)malloc((MAX_STRLEN + 1) * sizeof(char));
             strcpy(data[index++], str);
         }
     }
@@ -63,7 +65,11 @@ size_t read_data(char *filename, char **data) {
 
 
 void printer(){
-    printf("Usage: ./sort [-i|-d] filename\n   -i: Specifies the file contains ints.\n    -   d: Specifies the file contains doubles.\n    filename: The file to sort.\n    No flags defaults to sorting strings.");
+    printf("Usage: ./sort [-i|-d] filename\n"
+           "   -i: Specifies the file contains ints.\n"
+           "   -d: Specifies the file contains doubles.\n"
+           "   filename: The file to sort.\n"
+           "   No flags defaults to sorting strings.\n");
 }
 /**
  * Basic structure of sort.c:
@@ -81,6 +87,12 @@ void printer(){
  * Frees all data.
  * Ensures there are no memory leaks with valgrind. 
  */
+static void free_data(char **data) {
+    for (int x = 0; x < MAX_ELEMENTS; x++) {
+        free(data[x]);
+    }
+}
+
 int main(int argc, char **argv) {
     if(argc==1){
         printer();
@@ -88,11 +100,13 @@ int main(int argc, char **argv) {
     }
     else if(argc==2){
         if(argv[1][0]=='-'){
-            fprintf(stderr,"Error: No input file specified.");
+            fprintf(stderr,"Error: No input file specified.\n");
             return EXIT_FAILURE;
         }
         char *passed[MAX_ELEMENTS];
-        char *finial[MAX_STRLEN];
+        // Sized for MAX_ELEMENTS lines (it was MAX_STRLEN = 64, which
+        // overflowed on files with more than 64 lines)
+        char *finial[MAX_ELEMENTS];
         for (int x=0; x<MAX_ELEMENTS; x++){
             passed[x]= (char*)calloc(MAX_STRLEN+2, sizeof(char));
         }
@@ -102,29 +116,33 @@ int main(int argc, char **argv) {
         }
         quicksort(finial, length, sizeof(char*), str_cmp);
         for(int y=0; y<length; y++){
-            printf("%s\n", passed[y]);
+            printf("%s\n", finial[y]); // print the sorted copy, not passed[]
         }
+        free_data(passed);
     }
     else{
         if(argc>3||argv[1][0]!='-'){
-            fprintf(stderr,"Error: Too many files specified.");
+            fprintf(stderr,"Error: Too many files specified.\n");
             return EXIT_FAILURE;
         }
         int sit;
         int errorchecker=0;
+        int retval = EXIT_SUCCESS;
         char *passed[MAX_ELEMENTS];
         for(int x=0; x<MAX_ELEMENTS; x++){
             passed[x]= (char*)calloc(MAX_STRLEN+2, sizeof(char));
         }
         int length=read_data(argv[2], passed);
-        while((sit= getopt(argc, argv, ":i :d"))!=-1){
+        opterr = 0;
+        while(retval == EXIT_SUCCESS && (sit= getopt(argc, argv, ":id"))!=-1){
             switch(sit){
                 case 'i':{
                     if(errorchecker>0){
-                        fprintf(stderr,"Error: Too many flags specified.");
-                        return EXIT_FAILURE;
+                        fprintf(stderr,"Error: Too many flags specified.\n");
+                        retval = EXIT_FAILURE;
+                        break;
                     }
-                    int runner[MAX_STRLEN];
+                    int runner[MAX_ELEMENTS];
                     for(int y=0; y<length;y++){
                         runner[y]= atoi(passed[y]);
                     }
@@ -136,10 +154,11 @@ int main(int argc, char **argv) {
                     break;}
                 case 'd':{
                     if(errorchecker>0){
-                        fprintf(stderr,"Error: Too many flags specified.");
-                        return EXIT_FAILURE;
+                        fprintf(stderr,"Error: Too many flags specified.\n");
+                        retval = EXIT_FAILURE;
+                        break;
                     }
-                    double winner[MAX_STRLEN];
+                    double winner[MAX_ELEMENTS];
                     for(int y=0; y<length;y++){
                         winner[y]= atof(passed[y]);
                     }
@@ -149,13 +168,15 @@ int main(int argc, char **argv) {
                     }
                     errorchecker++;
                     break;}
-                case '?':
-                    fprintf(stderr,"Error: Unknown option '%s' received.\n", argv[1]);
+                default:
+                    fprintf(stderr,"Error: Unknown option '-%c' received.\n", optopt);
                     printer();
-                    return EXIT_FAILURE;
+                    retval = EXIT_FAILURE;
+                    break;
             }
         }
+        free_data(passed);
+        return retval;
     }
-    
     return EXIT_SUCCESS;
 }
